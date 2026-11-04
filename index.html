@@ -2552,13 +2552,9 @@
         }
     }
 
-    // Unique in-game name: registered name + last 4 digits of the mobile number.
-    // Two different people called "Sravani" become "Sravani 4821" and "Sravani 7305",
-    // so scores, round history, game history and user statistics never merge them.
+    // In-game display name: only the registered name (no mobile digits appended).
     function makeUniqueDisplayName(name, mobile) {
-        const base = String(name || '').trim();
-        const last4 = String(mobile || '').replace(/\D/g, '').slice(-4);
-        return last4 ? `${base} ${last4}` : base;
+        return String(name || '').trim();
     }
 
     // The in-room identity (clientToken) used to be shared by every account that
