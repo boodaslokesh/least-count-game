@@ -1038,7 +1038,6 @@
     }
 
     function announceGameStart(hostName, playerNames, key) {
-        return false; // game-start voice removed (bot and real games)
         try {
             if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return false;
             const k = String(key || '');
