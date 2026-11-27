@@ -13143,5 +13143,689 @@
 })();
 </script>
 
+
+<!-- ========================================================= -->
+<!-- ADDED FEATURES (self-contained; no existing code edited)   -->
+<!--  1. Host-only seat shuffle (max 3 times)                   -->
+<!--  2. Eliminated players can request to spectate cards       -->
+<!--  3. Chat banner no longer pushes your cards off screen     -->
+<!--  4. Dropped cards shown in each player's division          -->
+<!-- ========================================================= -->
+<style id="lcx-style">
+    /* ---- 3. CHAT FIT FIX: compact banner + hand stays visible ---- */
+    #chat-messages-banner.flex {
+        flex-direction: row !important;
+        align-items: flex-start;
+        gap: 6px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+    }
+    #chat-messages-banner > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+    #chat-messages-banner > div:first-child { flex: 0 0 auto; }
+    #chat-messages-banner > div:first-child span { display: none; }
+    #chat-history-list {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-height: 44px !important;
+        gap: 0 !important;
+        overflow-y: auto;
+    }
+    #chat-history-list > div { font-size: 10.5px; line-height: 14px; }
+    #game-board-screen { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+    #game-board-screen > div:last-child { position: sticky; bottom: 0; z-index: 20; }
+
+    /* ---- 4. DROPPED CARDS + SPECTATE ICON: inside the existing "Cards:" line, no extra height ---- */
+    .lcx-has-extra { justify-content: flex-start !important; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+    .lcx-inline { margin-left: auto; display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; height: 14px; }
+    .lcx-mini-wrap { display: flex; gap: 1px; min-width: 0; overflow: hidden; }
+    .lcx-mini { display: inline-block; height: 13px; line-height: 13px; padding: 0 2px; font-size: 9px; font-weight: 800;
+        background: #fff; color: #0f172a; border-radius: 3px; white-space: nowrap; }
+    .lcx-mini.red { color: #e11d48; }
+    .lcx-spec-ico { flex: 0 0 auto; height: 14px; line-height: 12px; padding: 0 3px; font-size: 9px; border-radius: 4px;
+        border: 1px solid #6366f1; background: #312e81; color: #e0e7ff; cursor: pointer; }
+    .lcx-spec-ico.watching { background: #065f46; border-color: #10b981; color: #d1fae5; }
+    .lcx-spec-ico.pending { background: #27272a; border-color: #52525b; color: #a1a1aa; cursor: default; }
+    .lcx-spec-ico.denied { background: #4c0519; border-color: #e11d48; color: #fecdd3; }
+    .lcx-chip {
+        display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+        width: 20px; height: 28px; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px;
+        color: #0f172a; font-weight: 800; line-height: 1; flex-shrink: 0;
+    }
+    .lcx-chip b { font-size: 9px; }
+    .lcx-chip i { font-style: normal; font-size: 10px; }
+    .lcx-chip.red { color: #e11d48; }
+    .lcx-chip.big { width: 30px; height: 42px; }
+    .lcx-chip.big b { font-size: 12px; }
+    .lcx-chip.big i { font-size: 15px; }
+
+    /* ---- 1. SHUFFLE BUTTONS ---- */
+    .lcx-shuffle-btn {
+        background: #3730a3; color: #fff; border: 1px solid #6366f1; border-radius: 8px;
+        font-weight: 800; white-space: nowrap; cursor: pointer; transition: background .15s;
+    }
+    .lcx-shuffle-btn:hover { background: #4338ca; }
+    .lcx-shuffle-btn:disabled { opacity: .4; cursor: not-allowed; }
+    #lcx-shuffle-game { display: none; font-size: 10px; padding: 3px 7px; line-height: 1.2; }
+    #lcx-shuffle-wait { width: 100%; font-size: 14px; padding: 9px 12px; margin-bottom: 8px; }
+
+    /* ---- 2. SPECTATE ---- */
+
+    #lcx-req-stack {
+        position: fixed; top: 58px; right: 8px; width: min(270px, 92vw); z-index: 300;
+        display: none; flex-direction: column; gap: 6px;
+    }
+    .lcx-req-card {
+        background: #09090b; border: 1px solid #6366f1; border-radius: 12px; padding: 8px 10px;
+        box-shadow: 0 8px 24px rgba(0,0,0,.6); font-size: 11px; color: #e4e4e7;
+    }
+    .lcx-req-card .lcx-req-title { font-weight: 800; color: #fcd34d; margin-bottom: 4px; }
+    .lcx-req-actions { display: flex; gap: 6px; margin-top: 6px; }
+    .lcx-req-actions button {
+        flex: 1; font-size: 11px; font-weight: 800; padding: 5px 6px; border-radius: 8px; border: 0; cursor: pointer;
+    }
+    .lcx-allow { background: #10b981; color: #022c22; }
+    .lcx-deny { background: #e11d48; color: #fff; }
+    .lcx-stop { background: #3f3f46; color: #fff; }
+
+    #lcx-spec-panel {
+        position: fixed; left: 8px; right: 8px; bottom: 46px; z-index: 250; display: none;
+        max-width: 640px; margin: 0 auto; max-height: 38vh; overflow-y: auto;
+        background: rgba(9,9,11,.97); border: 1px solid #6366f1; border-radius: 12px; padding: 8px 10px;
+        box-shadow: 0 8px 24px rgba(0,0,0,.6);
+    }
+    #lcx-spec-panel .lcx-spec-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 800; color: #a5b4fc; margin-bottom: 4px; }
+    #lcx-spec-panel .lcx-spec-head button { background: #27272a; color: #fff; border: 0; border-radius: 6px; padding: 1px 8px; font-weight: 800; cursor: pointer; }
+    .lcx-spec-row { padding: 5px 0; border-top: 1px solid #27272a; }
+    .lcx-spec-row .lcx-spec-name { font-size: 11px; font-weight: 700; color: #e4e4e7; margin-bottom: 3px; }
+    .lcx-spec-row .lcx-spec-cards { display: flex; flex-wrap: wrap; gap: 3px; }
+
+    #lcx-toast {
+        position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 400;
+        background: #18181b; border: 1px solid #52525b; color: #fff; font-size: 12px; font-weight: 700;
+        padding: 7px 14px; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.6);
+        opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 92vw; text-align: center;
+    }
+    #lcx-toast.show { opacity: 1; }
+</style>
+
+<div id="lcx-toast"></div>
+<div id="lcx-req-stack"></div>
+<div id="lcx-spec-panel"></div>
+
+<script id="lcx-additions">
+(function () {
+    const MAX_SHUFFLES = 3;
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+    ));
+    const tokenOf = p => getPlayerRoomToken(p);
+    const myToken = () => String(myClientToken || '');
+    const iAmHostLike = () => isHost === true || isSoloMode === true;
+    const boardVisible = () => {
+        const b = $('game-board-screen');
+        return !!b && !b.classList.contains('hidden');
+    };
+    const findByToken = tok => (Array.isArray(players) ? players : []).find(p => p && tokenOf(p) === tok);
+    const myPlayer = () => (Array.isArray(players) ? players[myIndex] : null);
+    const iAmOut = () => {
+        const me = myPlayer();
+        return !!me && me.eliminated === true && isSpectator !== true;
+    };
+
+    let toastTimer = null;
+    function toast(msg) {
+        const el = $('lcx-toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function chipHtml(c, big) {
+        if (!c) return '';
+        const isJoker = c.val === 'JOKER';
+        const red = c.suit === '♥' || c.suit === '♦';
+        return `<span class="lcx-chip${big ? ' big' : ''}${red ? ' red' : ''}"><b>${esc(isJoker ? 'JK' : c.val)}</b><i>${esc(isJoker ? '🃏' : c.suit)}</i></span>`;
+    }
+
+    // =====================================================================
+    // 1. HOST-ONLY SEAT SHUFFLE (3 times)
+    //    The used-count is stored on every player object (seatShuffleCount)
+    //    so it is synced, saved, and survives a host change. A brand-new
+    //    game creates fresh player objects, so the 3 shuffles reset.
+    // =====================================================================
+    function shufflesUsed() {
+        let m = 0;
+        (Array.isArray(players) ? players : []).forEach(p => {
+            const n = Number(p && p.seatShuffleCount) || 0;
+            if (n > m) m = n;
+        });
+        return m;
+    }
+    const shufflesLeft = () => Math.max(0, MAX_SHUFFLES - shufflesUsed());
+
+    function gameIsOver() {
+        try { return typeof gameTerminalRecord !== 'undefined' && !!gameTerminalRecord; } catch (e) { return false; }
+    }
+
+    function lcxShuffleSeats() {
+        if (!iAmHostLike() || isSpectator === true) return;
+        if (!Array.isArray(players) || players.length < 2) {
+            toast('Need at least 2 players to shuffle seats.');
+            return;
+        }
+        if (shufflesLeft() <= 0) {
+            toast(`Seat shuffle limit reached (${MAX_SHUFFLES} of ${MAX_SHUFFLES} used).`);
+            refreshShuffleButtons();
+            return;
+        }
+        if (gameIsOver()) return;
+
+        const inGame = boardVisible();
+        const turnPlayer = inGame ? players[currentTurnIndex] : null;
+        const before = players.slice();
+        let after = before.slice();
+        let tries = 0;
+        do {
+            for (let i = after.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [after[i], after[j]] = [after[j], after[i]];
+            }
+            tries++;
+        } while (tries < 12 && after.every((p, i) => p === before[i]));
+        if (after.every((p, i) => p === before[i])) after = before.slice(1).concat(before[0]);
+
+        players.splice(0, players.length, ...after);
+        const used = shufflesUsed() + 1;
+        players.forEach(p => { if (p) p.seatShuffleCount = used; });
+        myIndex = players.findIndex(p => p && (p.id === myId || p.clientToken === myClientToken));
+
+        const left = Math.max(0, MAX_SHUFFLES - used);
+        const msg = `Host shuffled the seats (${left} shuffle${left === 1 ? '' : 's'} left).`;
+
+        if (inGame) {
+            if (turnPlayer) {
+                const ni = players.indexOf(turnPlayer);
+                if (ni >= 0) currentTurnIndex = ni;
+            }
+            if (!isSoloMode) {
+                broadcastGameState(msg);
+            } else {
+                try { saveLocalRoomSession(); } catch (e) {}
+            }
+            renderGameBoard();
+            try { logTicker(msg); } catch (e) {}
+        } else {
+            if (!isSoloMode) broadcastPlayerList();
+            updateWaitingRoomUI();
+        }
+        toast(msg);
+        refreshShuffleButtons();
+    }
+    window.lcxShuffleSeats = lcxShuffleSeats;
+
+    function ensureShuffleButtons() {
+        if (!$('lcx-shuffle-game')) {
+            const anchor = $('game-eliminate-control');
+            if (anchor && anchor.parentNode) {
+                const b = document.createElement('button');
+                b.id = 'lcx-shuffle-game';
+                b.type = 'button';
+                b.className = 'lcx-shuffle-btn';
+                b.addEventListener('click', lcxShuffleSeats);
+                anchor.parentNode.insertBefore(b, anchor.nextSibling);
+            }
+        }
+        if (!$('lcx-shuffle-wait')) {
+            const hc = $('host-controls');
+            if (hc) {
+                const b = document.createElement('button');
+                b.id = 'lcx-shuffle-wait';
+                b.type = 'button';
+                b.className = 'lcx-shuffle-btn';
+                b.addEventListener('click', lcxShuffleSeats);
+                hc.insertBefore(b, hc.firstChild);
+            }
+        }
+    }
+
+    function refreshShuffleButtons() {
+        ensureShuffleButtons();
+        const left = shufflesLeft();
+        const canUse = iAmHostLike() && isSpectator !== true;
+        const gameBtn = $('lcx-shuffle-game');
+        if (gameBtn) {
+            const show = canUse && boardVisible() && !gameIsOver();
+            gameBtn.style.display = show ? 'inline-block' : 'none';
+            gameBtn.textContent = `🔀 Shuffle (${left})`;
+            gameBtn.disabled = left <= 0;
+            gameBtn.title = `Shuffle seat positions - host only, ${left} of ${MAX_SHUFFLES} left`;
+        }
+        const waitBtn = $('lcx-shuffle-wait');
+        if (waitBtn) {
+            waitBtn.textContent = `🔀 Shuffle Seats (${left} of ${MAX_SHUFFLES} left)`;
+            waitBtn.disabled = left <= 0 || !Array.isArray(players) || players.length < 2;
+        }
+    }
+
+    // =====================================================================
+    // 4. DROPPED CARDS: remember what each player (human or bot) dropped
+    // =====================================================================
+    (function wrapDropForLastDrop() {
+        const origDrop = applyDropActionForPlayer;
+        applyDropActionForPlayer = function (playerIndex, cardUid) {
+            let who = null, dropped = null;
+            try {
+                who = players[playerIndex];
+                const hand = who && Array.isArray(who.hand) ? who.hand : [];
+                const sel = hand.find(c => c && c.uid === cardUid);
+                if (sel) {
+                    dropped = hand.filter(c => c && c.val === sel.val)
+                        .map(c => ({ val: c.val, suit: c.suit, uid: c.uid, points: c.points }));
+                }
+            } catch (e) {}
+            const ok = origDrop.apply(this, arguments);
+            try {
+                if (ok && who && dropped && dropped.length) who.lastDrop = { cards: dropped, at: Date.now() };
+            } catch (e) {}
+            return ok;
+        };
+
+        const origBot = executeBotTurn;
+        executeBotTurn = function (bot) {
+            let before = null;
+            try { before = bot && Array.isArray(bot.hand) ? bot.hand.slice() : null; } catch (e) {}
+            const result = origBot.apply(this, arguments);
+            try {
+                if (before && bot && Array.isArray(bot.hand)) {
+                    const nowUids = new Set(bot.hand.map(c => c && c.uid));
+                    const gone = before.filter(c => c && !nowUids.has(c.uid));
+                    if (gone.length) {
+                        bot.lastDrop = {
+                            cards: gone.map(c => ({ val: c.val, suit: c.suit, uid: c.uid, points: c.points })),
+                            at: Date.now()
+                        };
+                        renderGameBoard();
+                    }
+                }
+            } catch (e) {}
+            return result;
+        };
+    })();
+
+    // Same circular seat order the original HUD uses.
+    function hudSeatPlayers() {
+        const n = players.length;
+        const out = [];
+        const base = myIndex >= 0 ? myIndex : -1;
+        for (let off = 1; off <= n; off++) {
+            const seat = (((base + off) % n) + n) % n;
+            if (seat !== myIndex) out.push(players[seat]);
+        }
+        return out;
+    }
+
+    // =====================================================================
+    // 2. SPECTATE REQUESTS (eliminated player -> active player, allow/disallow)
+    // =====================================================================
+    const spec = {
+        allowed: new Map(),   // tokens I may watch (token -> name)
+        pending: new Map(),   // token -> reqId
+        denied: new Set(),
+        panelOpen: true
+    };
+    const reqQueue = [];      // incoming requests waiting for my answer
+    const grants = new Map(); // requester token -> {name} currently watching me
+
+    function sendNet(payload) {
+        try { sendRealtimeMessage(payload); } catch (e) {}
+    }
+
+    function lcxRequestSpectate(tok) {
+        const target = findByToken(tok);
+        const me = myPlayer();
+        if (!target || !me || me.eliminated !== true) return;
+
+        if (spec.allowed.has(tok)) {
+            spec.panelOpen = true;
+            refreshSpectateUI();
+            return;
+        }
+        if (spec.pending.has(tok)) return;
+
+        // Bot players cannot answer, so they always allow.
+        if (target.isBot === true) {
+            spec.allowed.set(tok, target.name);
+            spec.denied.delete(tok);
+            spec.panelOpen = true;
+            toast(`${target.name} (bot) allowed you to spectate.`);
+            refreshSpectateUI();
+            return;
+        }
+
+        const reqId = `${myToken()}-${tok}-${Date.now()}`;
+        spec.pending.set(tok, reqId);
+        spec.denied.delete(tok);
+        sendNet({
+            type: 'LCX_SPECTATE_REQUEST',
+            from: myToken(),
+            fromName: me.name,
+            to: tok,
+            reqId
+        });
+        toast(`Spectate request sent to ${target.name}.`);
+        refreshSpectateUI();
+        setTimeout(() => {
+            if (spec.pending.get(tok) === reqId) {
+                spec.pending.delete(tok);
+                refreshSpectateUI();
+            }
+        }, 60000);
+    }
+
+    function answerRequest(req, allowed) {
+        const idx = reqQueue.indexOf(req);
+        if (idx >= 0) reqQueue.splice(idx, 1);
+        if (allowed) grants.set(req.from, { name: req.fromName });
+        sendNet({
+            type: 'LCX_SPECTATE_RESPONSE',
+            from: myToken(),
+            to: req.from,
+            reqId: req.reqId,
+            allowed: !!allowed
+        });
+        renderReqStack();
+    }
+
+    function stopGrant(tok) {
+        grants.delete(tok);
+        sendNet({ type: 'LCX_SPECTATE_REVOKE', from: myToken(), to: tok });
+        renderReqStack();
+    }
+
+    function renderReqStack() {
+        const box = $('lcx-req-stack');
+        if (!box) return;
+        box.innerHTML = '';
+
+        reqQueue.forEach(req => {
+            const card = document.createElement('div');
+            card.className = 'lcx-req-card';
+            const title = document.createElement('div');
+            title.className = 'lcx-req-title';
+            title.textContent = '👁 Spectate request';
+            const text = document.createElement('div');
+            text.textContent = `${req.fromName} (out) wants to see your cards.`;
+            const actions = document.createElement('div');
+            actions.className = 'lcx-req-actions';
+            const allow = document.createElement('button');
+            allow.className = 'lcx-allow';
+            allow.textContent = 'Allow';
+            allow.addEventListener('click', () => answerRequest(req, true));
+            const deny = document.createElement('button');
+            deny.className = 'lcx-deny';
+            deny.textContent = 'Disallow';
+            deny.addEventListener('click', () => answerRequest(req, false));
+            actions.appendChild(allow);
+            actions.appendChild(deny);
+            card.appendChild(title);
+            card.appendChild(text);
+            card.appendChild(actions);
+            box.appendChild(card);
+        });
+
+        grants.forEach((g, tok) => {
+            const card = document.createElement('div');
+            card.className = 'lcx-req-card';
+            const text = document.createElement('div');
+            text.textContent = `👁 ${g.name} is watching your cards.`;
+            const actions = document.createElement('div');
+            actions.className = 'lcx-req-actions';
+            const stop = document.createElement('button');
+            stop.className = 'lcx-stop';
+            stop.textContent = 'Stop';
+            stop.addEventListener('click', () => stopGrant(tok));
+            actions.appendChild(stop);
+            card.appendChild(text);
+            card.appendChild(actions);
+            box.appendChild(card);
+        });
+
+        box.style.display = box.children.length ? 'flex' : 'none';
+    }
+
+    function renderSpecPanel() {
+        const panel = $('lcx-spec-panel');
+        if (!panel) return;
+        if (!iAmOut() || spec.allowed.size === 0 || !spec.panelOpen) {
+            panel.style.display = 'none';
+            panel.innerHTML = '';
+            return;
+        }
+        let html = '<div class="lcx-spec-head"><span>👁 Spectating</span><button type="button" id="lcx-spec-close">✕</button></div>';
+        spec.allowed.forEach((name, tok) => {
+            const p = findByToken(tok);
+            const hand = p && Array.isArray(p.hand) ? p.hand : [];
+            const out = !p || p.eliminated === true;
+            let sum = 0;
+            try { sum = calculateHandSum(hand); } catch (e) {}
+            html += `<div class="lcx-spec-row"><div class="lcx-spec-name">${esc(p ? p.name : name)}${out ? ' (out)' : ` · Sum ${sum}`}</div>` +
+                `<div class="lcx-spec-cards">${hand.length ? hand.map(c => chipHtml(c, true)).join('') : '<span style="font-size:10px;color:#71717a">No cards</span>'}</div></div>`;
+        });
+        panel.innerHTML = html;
+        panel.style.display = 'block';
+        const close = $('lcx-spec-close');
+        if (close) close.addEventListener('click', () => { spec.panelOpen = false; refreshSpectateUI(); });
+    }
+
+    function housekeeping() {
+        const out = iAmOut();
+
+        // New game / no longer eliminated: forget everything.
+        if (!out) {
+            if (spec.allowed.size || spec.pending.size || spec.denied.size) {
+                spec.allowed.clear(); spec.pending.clear(); spec.denied.clear();
+            }
+            spec.panelOpen = true;
+        } else {
+            spec.allowed.forEach((name, tok) => {
+                const p = findByToken(tok);
+                if (!p || p.left === true) spec.allowed.delete(tok);
+            });
+        }
+
+        // I was asked, but I can no longer share cards: decline automatically.
+        const me = myPlayer();
+        const cannotShare = !me || me.eliminated === true || me.viewOnly === true || isSpectator === true;
+        if (cannotShare && reqQueue.length) {
+            reqQueue.splice(0).forEach(req => sendNet({
+                type: 'LCX_SPECTATE_RESPONSE', from: myToken(), to: req.from, reqId: req.reqId, allowed: false
+            }));
+        }
+
+        // Stop sharing with anyone who is no longer eliminated.
+        grants.forEach((g, tok) => {
+            const rp = findByToken(tok);
+            if (!rp || rp.eliminated !== true) grants.delete(tok);
+        });
+    }
+
+    function refreshSpectateUI() {
+        housekeeping();
+        decorateHud();
+        renderSpecPanel();
+        renderReqStack();
+    }
+
+    function miniHtml(c) {
+        if (!c) return '';
+        const isJoker = c.val === 'JOKER';
+        const red = c.suit === '♥' || c.suit === '♦';
+        return `<span class="lcx-mini${red ? ' red' : ''}">${esc(isJoker ? 'JK' : c.val)}${esc(isJoker ? '' : c.suit)}</span>`;
+    }
+
+    // Adds dropped cards + a tiny spectate icon INSIDE each division's existing
+    // "Cards:" line, so the division never grows.
+    function decorateHud() {
+        const hud = $('opponents-hud');
+        if (!hud || !Array.isArray(players) || !players.length) return;
+        const seats = hudSeatPlayers();
+        const cells = Array.from(hud.children);
+        if (cells.length !== seats.length) return;
+
+        const out = iAmOut();
+        const discardUids = new Set((Array.isArray(discardPile) ? discardPile : []).map(c => c && c.uid));
+
+        cells.forEach((cell, i) => {
+            const p = seats[i];
+            if (!p) return;
+            cell.querySelectorAll('.lcx-hud-extra').forEach(n => n.remove());
+            const row = cell.children[1];
+            if (!row) return;
+            row.classList.remove('lcx-has-extra');
+
+            const wrap = document.createElement('span');
+            wrap.className = 'lcx-hud-extra lcx-inline';
+            let any = false;
+
+            const ld = p.lastDrop;
+            if (ld && Array.isArray(ld.cards) && ld.cards.length && ld.cards.every(c => c && discardUids.has(c.uid))) {
+                const d = document.createElement('span');
+                d.className = 'lcx-mini-wrap';
+                d.title = 'Dropped';
+                d.innerHTML = ld.cards.map(miniHtml).join('');
+                wrap.appendChild(d);
+                any = true;
+            }
+
+            if (out && p.eliminated !== true && p.left !== true && p.viewOnly !== true &&
+                Array.isArray(p.hand) && p.hand.length > 0) {
+                const tok = tokenOf(p);
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'lcx-spec-ico';
+                if (spec.allowed.has(tok)) {
+                    btn.classList.add('watching');
+                    btn.textContent = '👁✓';
+                    btn.title = 'Watching - tap to show cards';
+                } else if (spec.pending.has(tok)) {
+                    btn.classList.add('pending');
+                    btn.textContent = '⏳';
+                    btn.title = 'Request sent';
+                    btn.disabled = true;
+                } else if (spec.denied.has(tok)) {
+                    btn.classList.add('denied');
+                    btn.textContent = '👁✕';
+                    btn.title = 'Denied - tap to ask again';
+                } else {
+                    btn.textContent = '👁';
+                    btn.title = 'Request to spectate cards';
+                }
+                btn.addEventListener('click', () => lcxRequestSpectate(tok));
+                wrap.appendChild(btn);
+                any = true;
+            }
+
+            if (any) {
+                row.classList.add('lcx-has-extra');
+                row.appendChild(wrap);
+            }
+        });
+
+        if (out) {
+            const me = myPlayer();
+            const ai = $('action-instruction');
+            if (ai && me && me.viewOnly !== true && !gameIsOver()) {
+                ai.innerText = 'Out · tap 👁 to spectate';
+            }
+        }
+    }
+
+    // Incoming spectate messages (handled before the original handler).
+    function lcxHandleNet(data) {
+        switch (data.type) {
+            case 'LCX_SPECTATE_REQUEST': {
+                if (data.to !== myToken()) return;
+                const me = myPlayer();
+                if (!me || me.eliminated === true || me.viewOnly === true || isSpectator === true) {
+                    sendNet({ type: 'LCX_SPECTATE_RESPONSE', from: myToken(), to: data.from, reqId: data.reqId, allowed: false });
+                    return;
+                }
+                const existing = reqQueue.findIndex(r => r.from === data.from);
+                const req = { from: data.from, fromName: String(data.fromName || 'A player'), reqId: data.reqId };
+                if (existing >= 0) reqQueue[existing] = req; else reqQueue.push(req);
+                renderReqStack();
+                break;
+            }
+            case 'LCX_SPECTATE_RESPONSE': {
+                if (data.to !== myToken()) return;
+                if (spec.pending.get(data.from) !== data.reqId) return;
+                spec.pending.delete(data.from);
+                const t = findByToken(data.from);
+                if (data.allowed === true) {
+                    spec.allowed.set(data.from, t ? t.name : 'Player');
+                    spec.denied.delete(data.from);
+                    spec.panelOpen = true;
+                    toast(`${t ? t.name : 'Player'} allowed you to spectate.`);
+                } else {
+                    spec.denied.add(data.from);
+                    toast(`${t ? t.name : 'Player'} did not allow spectating.`);
+                }
+                refreshSpectateUI();
+                break;
+            }
+            case 'LCX_SPECTATE_REVOKE': {
+                if (data.to !== myToken()) return;
+                if (spec.allowed.delete(data.from)) {
+                    const t = findByToken(data.from);
+                    spec.denied.add(data.from);
+                    toast(`${t ? t.name : 'Player'} stopped your spectating.`);
+                    refreshSpectateUI();
+                }
+                break;
+            }
+        }
+    }
+
+    // =====================================================================
+    // Hook into existing functions (wrap only; original code untouched)
+    // =====================================================================
+    (function wrapIncoming() {
+        const origIncoming = handleIncomingNetworkData;
+        handleIncomingNetworkData = async function (data) {
+            try {
+                if (data && typeof data.type === 'string' && data.type.indexOf('LCX_') === 0) {
+                    lcxHandleNet(data);
+                    return;
+                }
+            } catch (e) { console.warn('LCX handler error', e); }
+            return origIncoming.apply(this, arguments);
+        };
+    })();
+
+    (function wrapRender() {
+        const origRender = renderGameBoard;
+        renderGameBoard = function () {
+            const r = origRender.apply(this, arguments);
+            try { refreshSpectateUI(); } catch (e) { console.warn(e); }
+            try { refreshShuffleButtons(); } catch (e) { console.warn(e); }
+            return r;
+        };
+
+        const origWaiting = updateWaitingRoomUI;
+        updateWaitingRoomUI = function () {
+            const r = origWaiting.apply(this, arguments);
+            try { refreshShuffleButtons(); } catch (e) { console.warn(e); }
+            return r;
+        };
+    })();
+
+    ensureShuffleButtons();
+    refreshShuffleButtons();
+})();
+</script>
+
 </body>
 </html>
