@@ -13174,15 +13174,30 @@
     #game-board-screen { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
     #game-board-screen > div:last-child { position: sticky; bottom: 0; z-index: 20; }
 
-    /* ---- 4. DROPPED CARDS + SPECTATE ICON: inside the existing "Cards:" line, no extra height ---- */
-    .lcx-has-extra { justify-content: flex-start !important; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
-    .lcx-inline { margin-left: auto; display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; height: 14px; }
-    .lcx-mini-wrap { display: flex; gap: 1px; min-width: 0; overflow: hidden; }
-    .lcx-mini { display: inline-block; height: 13px; line-height: 13px; padding: 0 2px; font-size: 9px; font-weight: 800;
-        background: #fff; color: #0f172a; border-radius: 3px; white-space: nowrap; }
-    .lcx-mini.red { color: #e11d48; }
-    .lcx-spec-ico { flex: 0 0 auto; height: 14px; line-height: 12px; padding: 0 3px; font-size: 9px; border-radius: 4px;
-        border: 1px solid #6366f1; background: #312e81; color: #e0e7ff; cursor: pointer; }
+    /* ---- 4. DIVISION LAYOUT: name + card count on one row, host buttons on next row,
+            dropped cards drawn as real mini cards. Division keeps its ORIGINAL size. ---- */
+    .lcx-body { display: flex; align-items: flex-start; gap: 4px; width: 100%; }
+    .lcx-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+    .lcx-r1 { justify-content: flex-start !important; gap: 4px; }
+    .lcx-r1 > *:first-child { flex: 0 1 auto; min-width: 0; }
+    .lcx-count { margin-left: auto; display: flex; gap: 3px; white-space: nowrap; flex: 0 0 auto; color: #a1a1aa; }
+    .lcx-r3 { align-items: center; }
+    .lcx-spec-row { margin-top: 4px; }
+    .lcx-dwrap { display: flex; flex: 0 0 auto; align-self: center; padding-left: 2px; }
+    .lcx-dcard {
+        position: relative; display: inline-flex; flex-direction: column; justify-content: space-between;
+        width: 24px; height: 34px; box-sizing: border-box; background: #fff; border: 1px solid #cbd5e1;
+        border-radius: 4px; padding: 1px 2px; color: #0f172a; font-weight: 700; line-height: 1;
+        box-shadow: 0 1px 3px rgba(0,0,0,.5); flex: 0 0 auto;
+    }
+    .lcx-dcard + .lcx-dcard { margin-left: -14px; }
+    .lcx-dcard.red { color: #e11d48; }
+    .lcx-dcard em { font-style: normal; }
+    .lcx-dcard .tl { font-size: 8px; align-self: flex-start; }
+    .lcx-dcard .mid { font-size: 12px; align-self: center; }
+    .lcx-dcard .br { font-size: 8px; align-self: flex-end; transform: rotate(180deg); }
+    .lcx-spec-ico { flex: 0 0 auto; height: 14px; line-height: 12px; padding: 0 4px; font-size: 9px; font-weight: 700;
+        border-radius: 4px; border: 1px solid #6366f1; background: #312e81; color: #e0e7ff; cursor: pointer; white-space: nowrap; }
     .lcx-spec-ico.watching { background: #065f46; border-color: #10b981; color: #d1fae5; }
     .lcx-spec-ico.pending { background: #27272a; border-color: #52525b; color: #a1a1aa; cursor: default; }
     .lcx-spec-ico.denied { background: #4c0519; border-color: #e11d48; color: #fecdd3; }
@@ -13659,15 +13674,52 @@
         renderReqStack();
     }
 
-    function miniHtml(c) {
+    function dropCardHtml(c) {
         if (!c) return '';
         const isJoker = c.val === 'JOKER';
         const red = c.suit === '♥' || c.suit === '♦';
-        return `<span class="lcx-mini${red ? ' red' : ''}">${esc(isJoker ? 'JK' : c.val)}${esc(isJoker ? '' : c.suit)}</span>`;
+        const v = esc(isJoker ? 'JK' : c.val);
+        return `<span class="lcx-dcard${red ? ' red' : ''}"><em class="tl">${v}</em><em class="mid">${esc(isJoker ? '🃏' : c.suit)}</em><em class="br">${v}</em></span>`;
     }
 
-    // Adds dropped cards + a tiny spectate icon INSIDE each division's existing
-    // "Cards:" line, so the division never grows.
+    // Re-arranges ONE division (once): name + card count share row 1, the Host/Remove
+    // buttons stay on the next row, and a slot is added for the dropped card.
+    // The division's original rendered height is locked with min-height, so its size
+    // never changes.
+    function restructureCell(cell) {
+        if (cell._lcx) return cell._lcx;
+        const r1 = cell.children[0], r2 = cell.children[1], r3 = cell.children[2] || null;
+        if (!r1 || !r2 || String(r2.textContent || '').indexOf('Cards') === -1) return null;
+
+        try {
+            const h = cell.offsetHeight;
+            if (h > 0) cell.style.minHeight = h + 'px';
+        } catch (e) {}
+
+        const count = document.createElement('span');
+        count.className = 'lcx-count';
+        while (r2.firstChild) count.appendChild(r2.firstChild);
+        r1.classList.add('lcx-r1');
+        r1.appendChild(count);
+        r2.remove();
+
+        const body = document.createElement('div');
+        body.className = 'lcx-body';
+        const left = document.createElement('div');
+        left.className = 'lcx-left';
+        left.appendChild(r1);
+        if (r3) { r3.classList.add('lcx-r3'); left.appendChild(r3); }
+        const dwrap = document.createElement('div');
+        dwrap.className = 'lcx-dwrap';
+        body.appendChild(left);
+        body.appendChild(dwrap);
+        cell.appendChild(body);
+
+        cell._lcx = { left, r3, dwrap, specEl: null };
+        return cell._lcx;
+    }
+
+    // Shows the dropped card(s) and the spectate button inside each division.
     function decorateHud() {
         const hud = $('opponents-hud');
         if (!hud || !Array.isArray(players) || !players.length) return;
@@ -13681,56 +13733,54 @@
         cells.forEach((cell, i) => {
             const p = seats[i];
             if (!p) return;
-            cell.querySelectorAll('.lcx-hud-extra').forEach(n => n.remove());
-            const row = cell.children[1];
-            if (!row) return;
-            row.classList.remove('lcx-has-extra');
+            const st = restructureCell(cell);
+            if (!st) return;
 
-            const wrap = document.createElement('span');
-            wrap.className = 'lcx-hud-extra lcx-inline';
-            let any = false;
-
+            // dropped card(s), drawn like real cards
             const ld = p.lastDrop;
             if (ld && Array.isArray(ld.cards) && ld.cards.length && ld.cards.every(c => c && discardUids.has(c.uid))) {
-                const d = document.createElement('span');
-                d.className = 'lcx-mini-wrap';
-                d.title = 'Dropped';
-                d.innerHTML = ld.cards.map(miniHtml).join('');
-                wrap.appendChild(d);
-                any = true;
+                st.dwrap.innerHTML = ld.cards.map(dropCardHtml).join('');
+            } else {
+                st.dwrap.innerHTML = '';
             }
 
+            // spectate button (eliminated viewer only)
+            if (st.specEl) { st.specEl.remove(); st.specEl = null; }
             if (out && p.eliminated !== true && p.left !== true && p.viewOnly !== true &&
                 Array.isArray(p.hand) && p.hand.length > 0) {
                 const tok = tokenOf(p);
+                const compact = !!st.r3;
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'lcx-spec-ico';
                 if (spec.allowed.has(tok)) {
                     btn.classList.add('watching');
-                    btn.textContent = '👁✓';
+                    btn.textContent = compact ? '👁✓' : '👁 Watching';
                     btn.title = 'Watching - tap to show cards';
                 } else if (spec.pending.has(tok)) {
                     btn.classList.add('pending');
-                    btn.textContent = '⏳';
+                    btn.textContent = compact ? '⏳' : '⏳ Requested';
                     btn.title = 'Request sent';
                     btn.disabled = true;
                 } else if (spec.denied.has(tok)) {
                     btn.classList.add('denied');
-                    btn.textContent = '👁✕';
+                    btn.textContent = compact ? '👁✕' : '🚫 Ask again';
                     btn.title = 'Denied - tap to ask again';
                 } else {
-                    btn.textContent = '👁';
+                    btn.textContent = compact ? '👁' : '👁 Spectate';
                     btn.title = 'Request to spectate cards';
                 }
                 btn.addEventListener('click', () => lcxRequestSpectate(tok));
-                wrap.appendChild(btn);
-                any = true;
-            }
-
-            if (any) {
-                row.classList.add('lcx-has-extra');
-                row.appendChild(wrap);
+                if (st.r3) {
+                    st.r3.appendChild(btn);
+                    st.specEl = btn;
+                } else {
+                    const row = document.createElement('div');
+                    row.className = 'lcx-spec-row';
+                    row.appendChild(btn);
+                    st.left.appendChild(row);
+                    st.specEl = row;
+                }
             }
         });
 
